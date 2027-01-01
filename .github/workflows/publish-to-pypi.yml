@@ -1,41 +1,41 @@
 name: Publish Python Package
 
+# A release is a tag: set the version in pyproject.toml, merge, then push the same version as a tag (v0.3.0).
 on:
   push:
-    branches:
-      - main
-      - develop
+    tags:
+      - v[0-9]+.[0-9]+.[0-9]+
+
+permissions:
+  contents: read
 
 jobs:
+  test:
+    uses: ./.github/workflows/lint-and-test.yaml
+
   build-and-publish:
     name: Build and Publish
+    needs: test
     runs-on: ubuntu-latest
     steps:
-    - name: Check out code
-      uses: actions/checkout@v2
+      - name: Check out code
+        uses: actions/checkout@v7
 
-    - name: Set up Python
-      uses: actions/setup-python@v2
-      with:
-        python-version: '3.x'
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
 
-    - name: Install Poetry
-      run: |
-        curl -sSL https://install.python-poetry.org | python -
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Install Poetry
+        run: pipx install poetry
 
-    - name: Install dependencies
-      run: poetry install
+      - name: Check that the tag matches the version
+        run: test "$GITHUB_REF_NAME" = "v$(poetry version --short)"
 
-    - name: Build package
-      run: poetry build
+      - name: Build package
+        run: poetry build
 
-    - name: Publish to TestPyPI
-      if: github.ref != 'refs/heads/main'
-      run: |
-        poetry config repositories.testpypi https://test.pypi.org/legacy/
-        poetry publish --repository testpypi -u __token__ -p ${{ secrets.TEST_PYPI_API_TOKEN }}
-
-    - name: Publish to PyPI
-      if: github.ref == 'refs/heads/main'
-      run: poetry publish -u __token__ -p ${{ secrets.PYPI_API_TOKEN }}
+      - name: Publish to PyPI
+        run: poetry publish
+        env:
+          POETRY_PYPI_TOKEN_PYPI: ${{ secrets.PYPI_API_TOKEN }}
