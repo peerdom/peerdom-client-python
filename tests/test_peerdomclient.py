@@ -1,4 +1,3 @@
-import json
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -19,9 +18,7 @@ class TestPeerdomClient(unittest.TestCase):
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_get_peer(self, mock_request):
         self.client.get_peer("123")
-        mock_request.assert_called_once_with(
-            "GET", "peers/123", params={"limit": None, "offset": None, "with": None}
-        )
+        mock_request.assert_called_once_with("GET", "peers/123", params={"with": None})
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_create_peer(self, mock_request):
@@ -29,13 +26,7 @@ class TestPeerdomClient(unittest.TestCase):
         mock_request.assert_called_once_with(
             "POST",
             "peers",
-            data=json.dumps({
-                "firstName": "John",
-                "lastName": "Doe",
-                "nickName": "johndoe",
-                "percentage": 1.0
-            })
-
+            json={"firstName": "John", "lastName": "Doe", "nickName": "johndoe", "percentage": 1.0},
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
@@ -51,14 +42,13 @@ class TestPeerdomClient(unittest.TestCase):
         mock_request.assert_called_once_with(
             "PUT",
             "peers/123",
-            data=json.dumps({
+            json={
                 "firstName": "John",
                 "lastName": "Doe",
                 "nickName": "johndoe",
                 "birthdate": "2000-01-01",
-                "percentage": 1.0
-            })
-
+                "percentage": 1.0,
+            },
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
@@ -77,9 +67,7 @@ class TestPeerdomClient(unittest.TestCase):
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_get_role(self, mock_request):
         self.client.get_role("123")
-        mock_request.assert_called_once_with(
-            "GET", "roles/123", params={"limit": None, "offset": None, "with": None}
-        )
+        mock_request.assert_called_once_with("GET", "roles/123", params={"with": None})
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_create_role(self, mock_request):
@@ -90,29 +78,26 @@ class TestPeerdomClient(unittest.TestCase):
             electable=True,
             external=True,
             custom_fields={"test": "test"},
-            goals={"goals": "goals"},
+            goals=[{"data": {"name": "Goal", "order": 0, "isComplete": False}}],
         )
         mock_request.assert_called_once_with(
             "POST",
             "roles",
-            data=json.dumps({
+            json={
                 "name": "Test Role",
                 "mapId": "42",
                 "parentId": "123",
                 "electable": True,
                 "external": True,
                 "customFields": {"test": "test"},
-                "goals": {"goals": "goals"}
-            })
-
+                "goals": [{"data": {"name": "Goal", "order": 0, "isComplete": False}}],
+            },
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_update_role(self, mock_request):
         self.client.update_role(role_id="123", role_name="Test Role")
-        mock_request.assert_called_once_with(
-            "PUT", "roles/123", data="""{"name": "Test Role"}"""
-        )
+        mock_request.assert_called_once_with("PUT", "roles/123", json={"name": "Test Role"})
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_delete_role(self, mock_request):
@@ -133,20 +118,13 @@ class TestPeerdomClient(unittest.TestCase):
         mock_request.assert_called_once_with(
             "POST",
             "roles/123/peers",
-            data=json.dumps({
-                "peerId": "456",
-                "percentage": 50,
-                "focus": "Test",
-                "electedUntil": "2023-01-01"
-            })
-
+            json={"peerId": "456", "percentage": 50, "focus": "Test", "electedUntil": "2023-01-01"},
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_unassign_role_from_peer(self, mock_request):
         self.client.unassign_role_from_peer(role_id="123", peer_id="456")
-        mock_request.assert_called_once_with(
-            "DELETE", "roles/123/peers/456")
+        mock_request.assert_called_once_with("DELETE", "roles/123/peers/456")
 
     ### CIRCLES ###
 
@@ -154,15 +132,13 @@ class TestPeerdomClient(unittest.TestCase):
     def test_get_circles(self, mock_request):
         self.client.get_circles()
         mock_request.assert_called_once_with(
-            "GET", "circles", params={"limit": None, "offset": None, "with": None}
+            "GET", "groups", params={"limit": None, "offset": None, "mapId": None, "with": None}
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_get_circle(self, mock_request):
         self.client.get_circle("123")
-        mock_request.assert_called_once_with(
-            "GET", "circles/123", params={"limit": None, "offset": None, "with": None}
-        )
+        mock_request.assert_called_once_with("GET", "groups/123", params={"with": None})
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_create_circle(self, mock_request):
@@ -175,15 +151,14 @@ class TestPeerdomClient(unittest.TestCase):
         )
         mock_request.assert_called_once_with(
             "POST",
-            "circles",
-            data=json.dumps({
+            "groups",
+            json={
                 "name": "Test Circle",
                 "mapId": "123",
                 "parentId": "p42",
                 "electable": False,
-                "external": False
-            })
-
+                "external": False,
+            },
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
@@ -191,28 +166,19 @@ class TestPeerdomClient(unittest.TestCase):
         self.client.update_circle(
             "123",
             name="Test Circle",
-            map_id="123",
             parent_id="456",
-            electable=True,
             external=True,
         )
         mock_request.assert_called_once_with(
             "PUT",
-            "circles/123",
-            data=json.dumps({
-                "name": "Test Circle",
-                "mapId": "123",
-                "parentId": "456",
-                "electable": True,
-                "external": True
-            })
-
+            "groups/123",
+            json={"name": "Test Circle", "parentId": "456", "external": True},
         )
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_delete_circle(self, mock_request):
         self.client.delete_circle("123")
-        mock_request.assert_called_once_with("DELETE", "circles/123")
+        mock_request.assert_called_once_with("DELETE", "groups/123")
 
     ### MAPS ###
     @patch("peerdomclient.PeerdomClient._make_request")
@@ -225,31 +191,27 @@ class TestPeerdomClient(unittest.TestCase):
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_get_active_map(self, mock_request):
         self.client.get_maps = MagicMock(
-            return_value=[{"id": "1", "draft": False},
-                          {"id": "2", "draft": True}]
+            return_value=[{"id": "1", "draft": False}, {"id": "2", "draft": True}]
         )
         self.assertEqual(self.client.get_active_map(), "1")
 
         self.client.get_maps = MagicMock(
-            return_value=[{"id": "1", "draft": True},
-                          {"id": "2", "draft": True}]
+            return_value=[{"id": "1", "draft": True}, {"id": "2", "draft": True}]
         )
-        with self.assertRaises(Exception) as context:
+        with self.assertRaises(LookupError) as context:
             self.client.get_active_map()
         self.assertEqual(str(context.exception), "No active map found")
 
     @patch("peerdomclient.PeerdomClient._make_request")
     def test_get_root_node(self, mock_request):
-        self.client.get_active_map = MagicMock(return_value="1")
         self.client.get_circles = MagicMock(
             return_value=[{"id": "1", "parentId": "0"}, {"id": "2"}]
         )
         self.assertEqual(self.client.get_root_node(), "2")
 
         self.client.get_circles = MagicMock(
-            return_value=[{"id": "1", "parentId": "0"},
-                          {"id": "2", "parentId": "1"}]
+            return_value=[{"id": "1", "parentId": "0"}, {"id": "2", "parentId": "1"}]
         )
-        with self.assertRaises(Exception) as context:
+        with self.assertRaises(LookupError) as context:
             self.client.get_root_node()
         self.assertEqual(str(context.exception), "No root circle found")

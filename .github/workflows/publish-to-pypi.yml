@@ -10,8 +10,12 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    uses: ./.github/workflows/lint-and-test.yaml
+
   build-and-publish:
     name: Build and Publish
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Check out code

@@ -2,30 +2,37 @@
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
 
-[tool.poetry]
+[project]
 name = "peerdomclient"
 version = "0.3.0"
 description = "Peerdom's Python api wrapper developed by Peerdom"
-authors = ["Peerdom <hello@peerdom.org>", "Robin Szymczak <robin@peerdom.org>"]
+authors = [
+    { name = "Peerdom", email = "hello@peerdom.org" },
+    { name = "Robin Szymczak", email = "robin@peerdom.org" },
+]
 license = "MIT"
-repository = "https://github.com/peerdom/peerdom-client-python/"
+license-files = ["LICENSE"]
 readme = "README.md"
-classifiers = ["Programming Language :: Python :: 3"]
-
-[tool.poetry.dependencies]
-python = ">=3.10"
+requires-python = ">=3.10"
 # A range, so that applications can install security fixes of requests themselves.
-requests = ">=2.33.0,<3"
+dependencies = ["requests>=2.33.0,<3"]
 
-[tool.poetry.group.test.dependencies]
-nox = ">=2026.4.10"
-ruff = "0.17.8"
-pytest = "^9.0"
-pytest-cov = "^7.0"
-pytest-random-order = "^1.2"
+[project.urls]
+Repository = "https://github.com/peerdom/peerdom-client-python/"
+
+[dependency-groups]
+test = [
+    "pytest>=9.0,<10",
+    "pytest-cov>=7.0,<8",
+    "pytest-random-order>=1.2,<2",
+    "ruff==0.17.8",
+]
 
 [tool.pytest.ini_options]
 addopts = "--random-order --doctest-glob='*.md' --doctest-modules --cov-report term --cov=peerdomclient"
+
+[tool.ruff]
+line-length = 100
 
 [tool.ruff.lint]
 extend-select = ["Q", "I", "W"]

@@ -2,7 +2,7 @@
 
 import logging
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import requests
 
@@ -19,8 +19,19 @@ def _client(status=200, text="{}", **kwargs):
 
 
 class TestAddress(unittest.TestCase):
-    def test_refuses_an_address_without_https(self):
-        for url in ("http://api.example.com/v1", "api.example.com/v1", "ftp://a.example", "https://", ""):
+    def test_refuses_an_address_that_is_not_plain_https(self):
+        for url in (
+            "http://api.example.com/v1",
+            "api.example.com/v1",
+            "ftp://a.example",
+            "https://",
+            "",
+            "https://user:secret@api.example.com/v1",
+            "https://api.example.com/v1?a=b",
+            "https://api.example.com/v1#a",
+            "https://api.example.com/v1#",
+            "https://api.example.com/v1?",
+        ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 PeerdomClient("api_1234", api_url=url)
 
@@ -33,7 +44,33 @@ class TestAddress(unittest.TestCase):
     def test_ignores_a_trailing_slash(self):
         client = _client(api_url="https://api.example.com/v1/")
         client.get_peers()
-        self.assertEqual(client.session.request.call_args.args[1], "https://api.example.com/v1/peers")
+        self.assertEqual(
+            client.session.request.call_args.args[1], "https://api.example.com/v1/peers"
+        )
+
+    def test_does_not_follow_a_redirect(self):
+        """requests would send the API key and the data along to the new address."""
+        sent = []
+
+        class Redirecting(requests.adapters.BaseAdapter):
+            def send(self, request, **kwargs):
+                sent.append(request.url)
+                response = requests.Response()
+                response.status_code = 307
+                response.headers["Location"] = "http://other.example/v1/peers"
+                response.request, response.url, response.raw = request, request.url, MagicMock()
+                return response
+
+            def close(self):
+                pass
+
+        client = PeerdomClient("api_1234")
+        client.session.mount("https://", Redirecting())
+        client.session.mount("http://", Redirecting())
+        with self.assertRaises(requests.HTTPError) as raised:
+            client.create_peer("Ann")
+        self.assertEqual(raised.exception.response.status_code, 307)
+        self.assertEqual(sent, ["https://api.peerdom.org/v1/peers"])
 
 
 class TestTimeout(unittest.TestCase):
@@ -71,9 +108,11 @@ class TestLogging(unittest.TestCase):
 
     def test_an_error_logs_its_status_and_raises_with_the_answer(self):
         client = _client(status=400, text='{"message": "Ann already exists"}')
-        with self.assertLogs("PeerdomClient", logging.DEBUG) as logs:
-            with self.assertRaises(requests.HTTPError) as raised:
-                client.create_peer("Ann")
+        with (
+            self.assertLogs("PeerdomClient", logging.DEBUG) as logs,
+            self.assertRaises(requests.HTTPError) as raised,
+        ):
+            client.create_peer("Ann")
         self.assertIn("400", "\n".join(logs.output))
         self.assertNotIn("Ann", "\n".join(logs.output))
         self.assertIn("Ann already exists", raised.exception.response.text)
@@ -120,3 +159,92 @@ class TestIds(unittest.TestCase):
         client = _client()
         client.get_peer(123)
         self.assertTrue(client.session.request.call_args.args[1].endswith("/peers/123"))
+
+
+class TestRetries(unittest.TestCase):
+    @patch("time.sleep")
+    def test_raises_when_the_api_keeps_refusing(self, sleep):
+        client = _client(status=429, max_retries=3)
+        with self.assertRaises(requests.HTTPError) as raised:
+            client.get_peers()
+        self.assertEqual(raised.exception.response.status_code, 429)
+        self.assertEqual(client.session.request.call_count, 3)
+        # Waiting after the last attempt would serve nothing.
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    @patch("time.sleep")
+    def test_returns_the_answer_of_a_later_attempt(self, sleep):
+        client = _client(text="[]")
+        busy = requests.Response()
+        busy.status_code = 429
+        client.session.request.side_effect = [busy, client.session.request.return_value]
+        self.assertEqual(client.get_peers(), [])
+
+    def test_needs_at_least_one_attempt(self):
+        with self.assertRaises(ValueError):
+            PeerdomClient("api_1234", max_retries=0)
+
+
+class TestUpdates(unittest.TestCase):
+    """The API refuses a field that it does not know, and applies every field that it gets."""
+
+    def test_an_update_sends_only_what_was_given(self):
+        client = _client()
+        for update in (client.update_circle, client.update_role):
+            with self.subTest(method=update.__name__):
+                update("1", parent_id="2")
+                self.assertEqual(client.session.request.call_args.kwargs["json"], {"parentId": "2"})
+
+    def test_an_update_can_set_a_value_to_false(self):
+        client = _client()
+        client.update_circle("1", external=False)
+        self.assertEqual(client.session.request.call_args.kwargs["json"], {"external": False})
+
+    def test_sends_empty_values(self):
+        client = _client()
+        client.update_role("1", "", goals=[])
+        self.assertEqual(client.session.request.call_args.kwargs["json"], {"name": "", "goals": []})
+        client.update_peer("1", percentage=0)
+        self.assertEqual(client.session.request.call_args.kwargs["json"], {"percentage": 0})
+
+    def test_an_update_takes_its_other_fields_by_name_only(self):
+        client = _client()
+        for call in (
+            lambda: client.update_circle("1", "Name"),
+            lambda: client.update_role("1", "Name", "2"),
+        ):
+            with self.assertRaises(TypeError):
+                call()
+
+    def test_a_role_needs_a_circle(self):
+        with self.assertRaises(TypeError):
+            _client().create_role("Role", "1")
+
+    def test_an_update_has_no_field_that_the_api_refuses(self):
+        client = _client()
+        for update, field in (
+            (client.update_circle, "map_id"),
+            (client.update_circle, "electable"),
+            (client.update_role, "map_id"),
+        ):
+            with self.subTest(method=update.__name__, field=field), self.assertRaises(TypeError):
+                update("1", **{field: "2"})
+
+
+class TestRootNode(unittest.TestCase):
+    def test_an_external_circle_is_not_the_root(self):
+        client = _client(text='[{"id": "1", "external": true}, {"id": "2", "external": false}]')
+        self.assertEqual(client.get_root_node("7"), "2")
+
+    def test_looks_in_the_given_map(self):
+        client = _client(text='[{"id": "2"}]')
+        client.get_root_node("7")
+        self.assertEqual(client.session.request.call_args.kwargs["params"]["mapId"], "7")
+        client.session.request.assert_called_once()
+
+    def test_an_archived_map_is_not_the_active_map(self):
+        archived = '{"id": "1", "draft": false, "archived": true}'
+        client = _client(text=f'[{archived}, {{"id": "2", "draft": false, "archived": false}}]')
+        self.assertEqual(client.get_active_map(), "2")
+        with self.assertRaises(LookupError):
+            _client(text=f"[{archived}]").get_active_map()
