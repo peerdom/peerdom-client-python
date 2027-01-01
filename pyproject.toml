@@ -7,8 +7,8 @@ name = "peerdomclient"
 version = "0.3.0"
 description = "Peerdom's Python api wrapper developed by Peerdom"
 authors = [
-    { name = "Peerdom", email = "hello@peerdom.org" },
-    { name = "Robin Szymczak", email = "robin@peerdom.org" },
+  { name = "Peerdom", email = "hello@peerdom.org" },
+  { name = "Robin Szymczak", email = "robin@peerdom.org" },
 ]
 license = "MIT"
 license-files = ["LICENSE"]
@@ -22,10 +22,10 @@ Repository = "https://github.com/peerdom/peerdom-client-python/"
 
 [dependency-groups]
 test = [
-    "pytest>=9.0,<10",
-    "pytest-cov>=7.0,<8",
-    "pytest-random-order>=1.2,<2",
-    "ruff==0.17.8",
+  "pytest>=9.0,<10",
+  "pytest-cov>=7.0,<8",
+  "pytest-random-order>=1.2,<2",
+  "ruff==0.17.8",
 ]
 
 [tool.pytest.ini_options]
