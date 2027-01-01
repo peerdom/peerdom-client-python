@@ -34,7 +34,7 @@ peer = client.get_peer(peer_id)
 print(peer)
 
 # Create a new peer
-new_peer = client.create_peer(first_name="John", last_name="Doe", birthdate="1990-01-01")
+new_peer = client.create_peer(first_name="John", last_name="Doe")
 print(new_peer)
 
 # Update an existing peer
@@ -48,6 +48,19 @@ print("Peer deleted.")
 ```
 
 Replace `"your-api-key"` with your actual API key and `"peer-id"` with the ID of the peer you want to retrieve, update, or delete.
+
+### Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `max_retries` | `3` | How often a request is sent when the API answers that there were too many. |
+| `api_url` | `https://api.peerdom.org/v1` | Address of the API. It must start with `https://`, because your API key is sent with every request. |
+| `timeout` | `(5, 30)` | Seconds to wait for the API, as one number or as `(connect, read)`. |
+| `allow_http` | `False` | Accept an `http://` address too. Only for local testing: your API key and all data are then sent unencrypted. |
+
+### Logging
+
+The client logs to the logger `PeerdomClient`, at the level your application sets. It logs the method, the address and the status of a request, never its content. When a request fails, the client raises `requests.HTTPError`; the API's answer is in `error.response`.
 
 ## Documentation
 

@@ -3,11 +3,15 @@
 import json
 import logging
 import time
-from typing import Optional
+from typing import Optional, Tuple, Union
+from urllib.parse import quote, urlsplit
 
 import requests
 
 API_URL = "https://api.peerdom.org/v1"
+
+# Seconds to wait for a connection, and for the API to answer.
+DEFAULT_TIMEOUT = (5, 30)
 
 
 class PeerdomClient:
@@ -17,25 +21,44 @@ class PeerdomClient:
     Attributes:
         api_key (str): API key for authentication.
         max_retries (int, optional): Maximum number of retry attempts for API calls.
+        api_url (str, optional): Address of the API. Must start with https://, because
+            the API key is sent with every request.
+        timeout (float or tuple, optional): Seconds to wait for the API, as one number or
+            as (connect, read).
+        allow_http (bool, optional): Accept an http:// address too. Only for local testing:
+            the API key and all data are then sent unencrypted.
+
+    Raises:
+        ValueError: If api_url is not an https:// address.
     """
 
-    def __init__(self, api_key: str, max_retries: int = 3, api_url: str = API_URL):
+    def __init__(
+        self,
+        api_key: str,
+        max_retries: int = 3,
+        api_url: str = API_URL,
+        timeout: Union[float, Tuple[float, float]] = DEFAULT_TIMEOUT,
+        allow_http: bool = False,
+    ):
         self.api_key = api_key
         self.max_retries = max_retries
-        self.BASE_URL = api_url
+        self.timeout = timeout
+        self.BASE_URL = _checked_api_url(api_url, allow_http)
 
         self.session = requests.Session()
         self.session.headers.update(
             {"X-Api-Key": self.api_key, "Content-Type": "application/json"}
         )
 
+        # The level is the application's to choose.
         self.logger = logging.getLogger("PeerdomClient")
-        self.logger.setLevel(logging.DEBUG)
 
     def _make_request(self, method: str, endpoint: str, **kwargs):
         url = f"{self.BASE_URL}/{endpoint}"
+        kwargs.setdefault("timeout", self.timeout)
         for attempt in range(self.max_retries):
-            self.logger.debug(f"Request: {method} {url} {kwargs}")
+            # No request or response bodies in the log: they hold personal data.
+            self.logger.debug("Request: %s %s", method, url)
             response = self.session.request(method, url, **kwargs)
             if response.status_code == 429:  # Rate Limit Exceeded
                 self.logger.warning("Rate limit exceeded. Retrying...")
@@ -44,8 +67,8 @@ class PeerdomClient:
             elif response.ok:
                 return response.json()
             else:
-                self.logger.error(
-                    f"Error {response.status_code}: {response.text}")
+                # The exception carries the response, for an application that needs its text.
+                self.logger.error("Error %s: %s %s", response.status_code, method, url)
                 response.raise_for_status()
 
         self.logger.error("Max retries reached")
@@ -54,7 +77,6 @@ class PeerdomClient:
     def _get_with_customfields(
         self,
         endpoint: str,
-        id: Optional[str] = None,
         limit: Optional[int] = None,
         offset: Optional[int] = None,
         with_customfields: bool = False,
@@ -64,7 +86,6 @@ class PeerdomClient:
             "offset": offset,
             "with": "customfields" if with_customfields else None,
         }
-        endpoint = f"{endpoint}/{id}" if id else endpoint
         return self._make_request("GET", endpoint, params=params)
 
     # PEERS
@@ -89,7 +110,7 @@ class PeerdomClient:
         Get peer with id.
         """
         return self._get_with_customfields(
-            "peers", id=peer_id, with_customfields=with_customfields
+            f"peers/{_path_id(peer_id)}", with_customfields=with_customfields
         )
 
     def create_peer(
@@ -151,7 +172,7 @@ class PeerdomClient:
             "percentage": percentage,
         }
         data = {k: v for k, v in data.items() if v is not None}
-        return self._make_request("PUT", f"peers/{peer_id}", data=json.dumps(data))
+        return self._make_request("PUT", f"peers/{_path_id(peer_id)}", data=json.dumps(data))
 
     def delete_peer(self, peer_id: str):
         """
@@ -164,7 +185,7 @@ class PeerdomClient:
         dict: The API response from the deletion request.
         """
 
-        return self._make_request("DELETE", f"peers/{peer_id}")
+        return self._make_request("DELETE", f"peers/{_path_id(peer_id)}")
 
     # ROLES
     def get_roles(self, limit=None, offset=None, with_customfields=False):
@@ -196,7 +217,7 @@ class PeerdomClient:
         dict: A dictionary representing the role from the API response.
         """
         return self._get_with_customfields(
-            "roles", id=role_id, with_customfields=with_customfields
+            f"roles/{_path_id(role_id)}", with_customfields=with_customfields
         )
 
     def create_role(
@@ -276,7 +297,7 @@ class PeerdomClient:
         }
         # remove None values
         data = {k: v for k, v in data.items() if v is not None}
-        return self._make_request("PUT", f"roles/{role_id}", data=json.dumps(data))
+        return self._make_request("PUT", f"roles/{_path_id(role_id)}", data=json.dumps(data))
 
     def delete_role(self, role_id):
         """
@@ -288,7 +309,7 @@ class PeerdomClient:
         Returns:
         dict: The API response from the deletion request.
         """
-        return self._make_request("DELETE", f"roles/{role_id}")
+        return self._make_request("DELETE", f"roles/{_path_id(role_id)}")
 
     # ASSIGN
     def assign_role_to_peer(
@@ -322,7 +343,7 @@ class PeerdomClient:
         # Removing None values
         data = {k: v for k, v in data.items() if v is not None}
         return self._make_request("POST",
-                                  f"roles/{role_id}/peers",
+                                  f"roles/{_path_id(role_id)}/peers",
                                   data=json.dumps(data))
 
     def unassign_role_from_peer(self, role_id: str, peer_id: str):
@@ -336,7 +357,7 @@ class PeerdomClient:
         Returns:
             dict: The API response.
         """
-        return self._make_request("DELETE", f"roles/{role_id}/peers/{peer_id}")
+        return self._make_request("DELETE", f"roles/{_path_id(role_id)}/peers/{_path_id(peer_id)}")
 
     # CIRCLES
 
@@ -368,7 +389,7 @@ class PeerdomClient:
         dict: A dictionary representing the circle from the API response.
         """
         return self._get_with_customfields(
-            "circles", id=circle_id, with_customfields=with_customfields
+            f"circles/{_path_id(circle_id)}", with_customfields=with_customfields
         )
 
     def create_circle(
@@ -443,11 +464,11 @@ class PeerdomClient:
         circle_data = {k: v for k, v in circle_data.items() if v is not None}
 
         return self._make_request(
-            "PUT", f"circles/{circle_id}", data=json.dumps(circle_data)
+            "PUT", f"circles/{_path_id(circle_id)}", data=json.dumps(circle_data)
         )
 
     def delete_circle(self, circle_id):
-        return self._make_request("DELETE", f"circles/{circle_id}")
+        return self._make_request("DELETE", f"circles/{_path_id(circle_id)}")
 
     # MAPS
     def get_maps(self, limit=None, offset=None, with_customfields=False):
@@ -494,6 +515,27 @@ class PeerdomClient:
                 return circle["id"]
 
         raise Exception("No root circle found")
+
+
+def _checked_api_url(api_url: str, allow_http: bool) -> str:
+    """
+    The API address without a trailing slash, or a ValueError if it is not https.
+    """
+    parts = urlsplit(api_url)
+    schemes = ("https", "http") if allow_http else ("https",)
+    if parts.scheme not in schemes or not parts.hostname:
+        raise ValueError(f"api_url must be an address starting with {schemes[0]}://")
+    return api_url.rstrip("/")
+
+
+def _path_id(value) -> str:
+    """
+    An id as one part of an address. Encoded, so that it cannot point to another address.
+    """
+    text = "" if value is None else str(value)
+    if text in ("", ".", ".."):
+        raise ValueError("An id is required")
+    return quote(text, safe="")
 
 
 def _assert_percentage(percentage):
